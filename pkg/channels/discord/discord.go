@@ -29,8 +29,8 @@ const (
 
 var (
 	// Pre-compiled regexes for resolveDiscordRefs (avoid re-compiling per call)
-	channelRefRe = regexp.MustCompile(`<#(\d+)>`)
-	msgLinkRe    = regexp.MustCompile(`https://(?:discord\.com|discordapp\.com)/channels/(\d+)/(\d+)/(\d+)`)
+	channelRefRe  = regexp.MustCompile(`<#(\d+)>`)
+	msgLinkPathRe = regexp.MustCompile(`^/channels/(\d+)/(\d+)/(\d+)$`)
 )
 
 type DiscordChannel struct {
@@ -577,12 +577,9 @@ func (c *DiscordChannel) resolveDiscordRefs(s *discordgo.Session, text string, g
 	})
 
 	// 2. Expand Discord message links (max 3, same guild only)
-	matches := msgLinkRe.FindAllStringSubmatch(text, 3)
+	matches := extractDiscordMsgLinks(text, 3)
 	for _, m := range matches {
-		if len(m) < 4 {
-			continue
-		}
-		linkGuildID, channelID, messageID := m[1], m[2], m[3]
+		linkGuildID, channelID, messageID := m[0], m[1], m[2]
 		// Security: only expand links from the same guild
 		if linkGuildID != guildID {
 			continue
@@ -599,6 +596,40 @@ func (c *DiscordChannel) resolveDiscordRefs(s *discordgo.Session, text string, g
 	}
 
 	return text
+}
+
+// extractDiscordMsgLinks extracts up to limit (guildID, channelID, messageID) tuples
+// from Discord message URLs in free-form text, validating scheme, host, and anchored path.
+func extractDiscordMsgLinks(text string, limit int) [][3]string {
+	var results [][3]string
+	for _, field := range strings.Fields(text) {
+		if limit > 0 && len(results) >= limit {
+			break
+		}
+		idx := strings.Index(field, "https://")
+		if idx < 0 {
+			continue
+		}
+		// Only allow leading delimiters (e.g. "<url>", "[text](url)", "\"url\""),
+		// not embedded URLs in query strings like "https://evil.com/?q=https://discord.com/...".
+		if idx > 0 && !strings.ContainsRune("(<[\"'", rune(field[idx-1])) {
+			continue
+		}
+		candidate := strings.TrimRight(field[idx:], ">)],.!?;:\"'")
+		u, err := url.Parse(candidate)
+		if err != nil || u.Scheme != "https" {
+			continue
+		}
+		if u.Host != "discord.com" && u.Host != "discordapp.com" {
+			continue
+		}
+		m := msgLinkPathRe.FindStringSubmatch(u.Path)
+		if len(m) != 4 {
+			continue
+		}
+		results = append(results, [3]string{m[1], m[2], m[3]})
+	}
+	return results
 }
 
 // stripBotMention removes the bot mention from the message content.

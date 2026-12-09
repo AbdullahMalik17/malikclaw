@@ -3,6 +3,7 @@ package instagram
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -124,7 +125,10 @@ func (c *Channel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		token := r.URL.Query().Get("hub.verify_token")
 		challenge := r.URL.Query().Get("hub.challenge")
 
-		if mode == "subscribe" && token == c.config.VerifyToken {
+		if mode == "subscribe" && c.config.VerifyToken != "" &&
+			subtle.ConstantTimeCompare([]byte(token), []byte(c.config.VerifyToken)) == 1 {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte(challenge))
 			return

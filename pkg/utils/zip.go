@@ -28,23 +28,34 @@ func ExtractZipFile(zipPath string, targetDir string) error {
 		"entries":    len(reader.File),
 	})
 
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+	absTargetDir, err := filepath.Abs(targetDir)
+	if err != nil {
+		return fmt.Errorf("failed to resolve target dir: %w", err)
+	}
+
+	if err := os.MkdirAll(absTargetDir, 0o755); err != nil {
 		return fmt.Errorf("failed to create target dir: %w", err)
 	}
 
 	for _, f := range reader.File {
-		// Path traversal protection.
-		cleanName := filepath.Clean(f.Name)
+		// Path traversal protection: reject any ".." substring, rooted paths, or drive prefixes.
+		if strings.Contains(f.Name, "..") {
+			return fmt.Errorf("zip entry has unsafe path: %q", f.Name)
+		}
+		normalized := strings.ReplaceAll(f.Name, "\\", "/")
+		if strings.HasPrefix(normalized, "/") || filepath.IsAbs(f.Name) || filepath.VolumeName(f.Name) != "" {
+			return fmt.Errorf("zip entry has unsafe path: %q", f.Name)
+		}
+		cleanName := filepath.Clean(filepath.FromSlash(normalized))
 		if strings.HasPrefix(cleanName, "..") || filepath.IsAbs(cleanName) {
 			return fmt.Errorf("zip entry has unsafe path: %q", f.Name)
 		}
 
-		destPath := filepath.Join(targetDir, cleanName)
+		destPath := filepath.Join(absTargetDir, cleanName)
 
 		// Double-check the resolved path is within target directory (defense-in-depth).
-		targetDirClean := filepath.Clean(targetDir)
-		if !strings.HasPrefix(filepath.Clean(destPath), targetDirClean+string(filepath.Separator)) &&
-			filepath.Clean(destPath) != targetDirClean {
+		rel, relErr := filepath.Rel(absTargetDir, destPath)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 			return fmt.Errorf("zip entry escapes target dir: %q", f.Name)
 		}
 

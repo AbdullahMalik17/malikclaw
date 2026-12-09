@@ -354,6 +354,7 @@ func (c *WeComAIBotChannel) handleVerification(
 
 	logger.InfoC("wecom_aibot", "URL verification successful")
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte(decrypted))
 }

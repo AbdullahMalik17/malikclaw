@@ -34,7 +34,7 @@ func newConfigShowCommand() *cobra.Command {
 				return err
 			}
 
-			data, err := json.MarshalIndent(cfg, "", "  ")
+			data, err := json.MarshalIndent(cfg.Redacted(), "", "  ")
 			if err != nil {
 				return err
 			}

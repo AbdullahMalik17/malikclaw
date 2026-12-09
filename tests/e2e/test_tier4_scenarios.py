@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from html.parser import HTMLParser
 import io
 import json
 from pathlib import Path
@@ -28,6 +29,32 @@ def areas(*names: str):
         return fn
 
     return decorator
+
+
+class _VisibleHTMLParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self._in_script = False
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() == "script":
+            self._in_script = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script":
+            self._in_script = False
+
+    def handle_data(self, data: str) -> None:
+        if not self._in_script:
+            self.parts.append(data)
+
+
+def _extract_visible_html_text(html: str) -> str:
+    parser = _VisibleHTMLParser()
+    parser.feed(html)
+    parser.close()
+    return "".join(parser.parts)
 
 
 class TestTier4Scenarios(unittest.TestCase):
@@ -385,12 +412,7 @@ func main() {{
                         html,
                         f"Raw Next.js error marker {raw_err_marker!r} on {path}",
                     )
-                visible_html = re.sub(
-                    r"<script\b[^>]*>.*?</script>",
-                    "",
-                    html,
-                    flags=re.DOTALL | re.IGNORECASE,
-                )
+                visible_html = _extract_visible_html_text(html)
                 for err_marker in (
                     "NEXT_NOT_FOUND",
                     "404: This page could not be found",

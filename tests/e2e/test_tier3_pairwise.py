@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from urllib.parse import urlparse
 
 import yaml
 
@@ -332,8 +333,10 @@ func main() {{
 
         for key in ("website_url", "documentation_url"):
             url = str(data.get(key, ""))
-            self.assertTrue(url.startswith("https://malikclaw.vercel.app"), f"Unexpected {key}: {url}")
-            route = url[len("https://malikclaw.vercel.app") :] or "/"
+            parsed = urlparse(url)
+            self.assertEqual(parsed.scheme, "https", f"Unexpected {key} scheme: {url}")
+            self.assertEqual(parsed.netloc, "malikclaw.vercel.app", f"Unexpected {key} host: {url}")
+            route = parsed.path or "/"
             self.assertIn(route, sitemap_paths, f"{key} route {route!r} missing from sitemap.ts")
 
         with helpers.next_start_server(root) as base_url:
